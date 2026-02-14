@@ -38,9 +38,7 @@ export default function HomePage() {
             <Link to="/auth/login">
               <Button variant="ghost">Login</Button>
             </Link>
-            <Link to="/auth/register">
-              <Button>Get Started</Button>
-            </Link>
+            <Button>Admin Controlled Access</Button>
           </div>
         </div>
       </header>
@@ -64,10 +62,10 @@ export default function HomePage() {
           </p>
           
           <div className="flex gap-4 justify-center flex-wrap">
-            <Link to="/auth/register">
+            <Link to="/auth/login">
               <Button size="lg" className="gap-2">
                 <Play className="h-5 w-5" />
-                Start Learning Today
+                Student Login
               </Button>
             </Link>
             <Link to="/courses">
@@ -148,7 +146,7 @@ export default function HomePage() {
               <span className="text-2xl font-bold text-white">1</span>
             </div>
             <h3 className="text-xl font-semibold mb-3 text-white">Sign Up</h3>
-            <p className="text-gray-400">Create your free account in seconds</p>
+            <p className="text-gray-400">Admin creates your account</p>
           </div>
 
           <div className="text-center">
@@ -178,10 +176,10 @@ export default function HomePage() {
           <p className="text-gray-300 text-lg mb-8">
             Join thousands of students already learning on LearnHub
           </p>
-          <Link to="/auth/register">
+          <Link to="/auth/login">
             <Button size="lg" className="gap-2">
               <CheckCircle className="h-5 w-5" />
-              Create Free Account
+              Go To Login
             </Button>
           </Link>
         </div>

@@ -16,8 +16,6 @@ interface AdminDashboardData {
     totalCourses: number;
     totalVideos: number;
     totalCompletedLessons: number;
-    totalAssignments: number;
-    totalAssignmentSubmissions: number;
   };
   recentCourses: any[];
   assignmentStatus: Array<{
@@ -29,6 +27,20 @@ interface AdminDashboardData {
     completion_rate: number;
     status: 'completed' | 'pending';
   }>;
+  watchTimeByStudent: Array<{
+    id: number;
+    name: string;
+    email: string;
+    watch_hours: number;
+  }>;
+  recentEnquiries: Array<{
+    id: number;
+    student_name: string;
+    course_title: string;
+    message: string;
+    admin_response?: string | null;
+    created_at: string;
+  }>;
 }
 
 export default function AdminDashboardPage() {
@@ -39,7 +51,7 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     const token = localStorage.getItem('token');
     const storedUser = localStorage.getItem('user');
-    
+
     if (!token || !storedUser) {
       navigate('/auth/login');
       return;
@@ -87,70 +99,27 @@ export default function AdminDashboardPage() {
 
         <main className="flex-1 overflow-y-auto p-6">
           <div className="max-w-7xl mx-auto">
-            {/* Header */}
             <div className="flex items-center justify-between mb-8">
               <div>
-                <h1 className="text-3xl font-bold text-white mb-2">
-                  Admin Dashboard
-                </h1>
-                <p className="text-gray-400">Manage your learning platform</p>
+                <h1 className="text-3xl font-bold text-white mb-2">Admin Dashboard</h1>
+                <p className="text-gray-400">Admin-controlled closed LMS overview</p>
               </div>
               <Link to="/admin/courses">
                 <Button size="lg">Manage Courses</Button>
               </Link>
             </div>
 
-            {/* Stats Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-              <StatsCard
-                title="Total Users"
-                value={data?.stats.totalUsers || 0}
-                icon={Users}
-                gradient="from-blue-500 to-blue-600"
-              />
-              <StatsCard
-                title="Total Courses"
-                value={data?.stats.totalCourses || 0}
-                icon={BookOpen}
-                gradient="from-blue-500 to-blue-700"
-              />
-              <StatsCard
-                title="Total Videos"
-                value={data?.stats.totalVideos || 0}
-                icon={PlayCircle}
-                gradient="from-blue-600 to-blue-800"
-              />
-              <StatsCard
-                title="Completed Lessons"
-                value={data?.stats.totalCompletedLessons || 0}
-                icon={CheckCircle2}
-                gradient="from-blue-400 to-blue-600"
-              />
+              <StatsCard title="Students" value={data?.stats.totalUsers || 0} icon={Users} gradient="from-blue-500 to-blue-600" />
+              <StatsCard title="Active Courses" value={data?.stats.totalCourses || 0} icon={BookOpen} gradient="from-blue-500 to-blue-700" />
+              <StatsCard title="Total Videos" value={data?.stats.totalVideos || 0} icon={PlayCircle} gradient="from-blue-600 to-blue-800" />
+              <StatsCard title="Completed Lessons" value={data?.stats.totalCompletedLessons || 0} icon={CheckCircle2} gradient="from-blue-400 to-blue-600" />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-              <Card>
-                <CardHeader>
-                  <CardTitle>Total Assignments</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-3xl font-bold text-white">{data?.stats.totalAssignments || 0}</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Assignment Submissions</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-3xl font-bold text-white">{data?.stats.totalAssignmentSubmissions || 0}</p>
-                </CardContent>
-              </Card>
-            </div>
-
-            {data?.assignmentStatus && data.assignmentStatus.length > 0 && (
+            {data?.watchTimeByStudent && data.watchTimeByStudent.length > 0 && (
               <Card className="mb-8">
                 <CardHeader>
-                  <CardTitle>Student Assignment Completion Status</CardTitle>
+                  <CardTitle>Total Watch Time Per Student (Hours)</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="overflow-x-auto">
@@ -159,6 +128,35 @@ export default function AdminDashboardPage() {
                         <tr className="border-b border-navy-700 text-left text-gray-400">
                           <th className="pb-3">Student</th>
                           <th className="pb-3">Email</th>
+                          <th className="pb-3">Watch Hours</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.watchTimeByStudent.map((student) => (
+                          <tr key={student.id} className="border-b border-navy-700/50">
+                            <td className="py-3 text-white">{student.name}</td>
+                            <td className="py-3 text-gray-300">{student.email}</td>
+                            <td className="py-3 text-gray-300">{student.watch_hours}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {data?.assignmentStatus && data.assignmentStatus.length > 0 && (
+              <Card className="mb-8">
+                <CardHeader>
+                  <CardTitle>Assignment Completion Status</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-navy-700 text-left text-gray-400">
+                          <th className="pb-3">Student</th>
                           <th className="pb-3">Assigned</th>
                           <th className="pb-3">Completed</th>
                           <th className="pb-3">Completion %</th>
@@ -169,18 +167,11 @@ export default function AdminDashboardPage() {
                         {data.assignmentStatus.map((student) => (
                           <tr key={student.id} className="border-b border-navy-700/50">
                             <td className="py-3 text-white">{student.name}</td>
-                            <td className="py-3 text-gray-300">{student.email}</td>
                             <td className="py-3 text-gray-300">{student.assigned_count}</td>
                             <td className="py-3 text-gray-300">{student.completed_count}</td>
                             <td className="py-3 text-gray-300">{student.completion_rate}%</td>
                             <td className="py-3">
-                              <span
-                                className={`text-xs px-2 py-1 rounded-full ${
-                                  student.status === 'completed'
-                                    ? 'bg-green-500/20 text-green-300'
-                                    : 'bg-amber-500/20 text-amber-300'
-                                }`}
-                              >
+                              <span className={`text-xs px-2 py-1 rounded-full ${student.status === 'completed' ? 'bg-green-500/20 text-green-300' : 'bg-amber-500/20 text-amber-300'}`}>
                                 {student.status}
                               </span>
                             </td>
@@ -193,7 +184,27 @@ export default function AdminDashboardPage() {
               </Card>
             )}
 
-            {/* Recent Courses */}
+            {data?.recentEnquiries && data.recentEnquiries.length > 0 && (
+              <Card className="mb-8">
+                <CardHeader>
+                  <CardTitle>Recent Enquiries</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-3">
+                    {data.recentEnquiries.map((enquiry) => (
+                      <div key={enquiry.id} className="p-3 rounded-xl bg-navy-800/70 border border-navy-700">
+                        <p className="text-white font-medium">{enquiry.student_name} - {enquiry.course_title}</p>
+                        <p className="text-sm text-gray-300 mt-1">{enquiry.message}</p>
+                        <p className="text-xs text-gray-500 mt-1">
+                          {new Date(enquiry.created_at).toLocaleString()} | {enquiry.admin_response ? 'Responded' : 'Pending'}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
             {data?.recentCourses && data.recentCourses.length > 0 && (
               <Card>
                 <CardHeader>
@@ -209,34 +220,16 @@ export default function AdminDashboardPage() {
                           <th className="pb-3 font-medium">Lectures</th>
                           <th className="pb-3 font-medium">Enrollments</th>
                           <th className="pb-3 font-medium">Created</th>
-                          <th className="pb-3 font-medium">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="text-sm">
                         {data.recentCourses.map((course) => (
                           <tr key={course.id} className="border-b border-navy-700/50 hover:bg-navy-800/30 transition-colors">
-                            <td className="py-4 font-medium text-white">
-                              {course.title}
-                            </td>
-                            <td className="py-4 text-gray-400">
-                              {course.instructor_name}
-                            </td>
-                            <td className="py-4 text-gray-400">
-                              {course.lecture_count}
-                            </td>
-                            <td className="py-4 text-gray-400">
-                              {course.enrollment_count}
-                            </td>
-                            <td className="py-4 text-gray-400">
-                              {new Date(course.created_at).toLocaleDateString()}
-                            </td>
-                            <td className="py-4">
-                              <Link to="/admin/courses">
-                                <Button variant="outline" size="sm">
-                                  Manage
-                                </Button>
-                              </Link>
-                            </td>
+                            <td className="py-4 font-medium text-white">{course.title}</td>
+                            <td className="py-4 text-gray-400">{course.instructor_name}</td>
+                            <td className="py-4 text-gray-400">{course.lecture_count}</td>
+                            <td className="py-4 text-gray-400">{course.enrollment_count}</td>
+                            <td className="py-4 text-gray-400">{new Date(course.created_at).toLocaleDateString()}</td>
                           </tr>
                         ))}
                       </tbody>

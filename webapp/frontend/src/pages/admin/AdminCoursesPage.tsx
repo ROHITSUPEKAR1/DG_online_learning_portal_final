@@ -27,13 +27,11 @@ interface Topic {
 interface Video {
   id: number;
   title: string;
-  description?: string;
   course_id: number;
   course_title: string;
   topic_id: number | null;
   topic_name?: string;
   duration: number;
-  order_number: number;
   video_url: string;
   created_at: string;
 }
@@ -55,6 +53,7 @@ export default function AdminCoursesPage() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [videos, setVideos] = useState<Video[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [students, setStudents] = useState<Array<{ id: number; name: string; role: string }>>([]);
   const [topicMap, setTopicMap] = useState<Record<number, Topic[]>>({});
 
   const [search, setSearch] = useState('');
@@ -74,11 +73,9 @@ export default function AdminCoursesPage() {
   });
   const [videoForm, setVideoForm] = useState({
     title: '',
-    description: '',
     course_id: '',
     topic_id: '',
     duration: '',
-    order_number: '',
   });
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [editingVideo, setEditingVideo] = useState<Video | null>(null);
@@ -88,6 +85,10 @@ export default function AdminCoursesPage() {
     title: '',
     description: '',
     due_date: '',
+  });
+  const [enrollmentForm, setEnrollmentForm] = useState({
+    user_id: '',
+    course_id: '',
   });
 
   const selectedCourseTopics = useMemo(() => {
@@ -122,45 +123,73 @@ export default function AdminCoursesPage() {
 
   const bootstrap = async () => {
     setLoading(true);
-    await Promise.all([fetchCourses(), fetchVideos(), fetchAssignments()]);
-    setLoading(false);
+    try {
+      await Promise.all([fetchCourses(), fetchVideos(), fetchAssignments(), fetchStudents()]);
+    } catch (error) {
+      console.error('Admin courses bootstrap error:', error);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const fetchCourses = async () => {
-    const response = await api.get('/courses');
-    if (!response.data.success) return;
-    const nextCourses = response.data.data || [];
-    setCourses(nextCourses);
+    try {
+      const response = await api.get('/courses');
+      if (!response.data.success) return;
+      const nextCourses = response.data.data || [];
+      setCourses(nextCourses);
 
-    const entries = await Promise.all(
-      nextCourses.map(async (course: Course) => {
-        try {
-          const topicsRes = await api.get(`/topics?course_id=${course.id}`);
-          return [course.id, topicsRes.data?.data || []] as [number, Topic[]];
-        } catch (error) {
-          console.error(`Error loading topics for course ${course.id}:`, error);
-          return [course.id, []] as [number, Topic[]];
-        }
-      })
-    );
+      const entries = await Promise.all(
+        nextCourses.map(async (course: Course) => {
+          try {
+            const topicsRes = await api.get(`/topics?course_id=${course.id}`);
+            return [course.id, topicsRes.data?.data || []] as [number, Topic[]];
+          } catch (error) {
+            console.error(`Error loading topics for course ${course.id}:`, error);
+            return [course.id, []] as [number, Topic[]];
+          }
+        })
+      );
 
-    setTopicMap(Object.fromEntries(entries));
+      setTopicMap(Object.fromEntries(entries));
+    } catch (error) {
+      console.error('Failed to load courses:', error);
+    }
   };
 
   const fetchVideos = async (keyword?: string) => {
     const query = keyword || search;
-    const response = await api.get('/lectures', {
-      params: { q: query || undefined },
-    });
-    if (response.data.success) {
-      setVideos(response.data.data || []);
+    try {
+      const response = await api.get('/lectures', {
+        params: { q: query || undefined },
+      });
+      if (response.data.success) {
+        setVideos(response.data.data || []);
+      }
+    } catch (error) {
+      console.error('Failed to load videos:', error);
     }
   };
 
   const fetchAssignments = async () => {
-    const response = await api.get('/assignments/admin');
-    if (response.data.success) {
-      setAssignments(response.data.data || []);
+    try {
+      const response = await api.get('/assignments/admin');
+      if (response.data.success) {
+        setAssignments(response.data.data || []);
+      }
+    } catch (error) {
+      console.error('Failed to load assignments:', error);
+    }
+  };
+
+  const fetchStudents = async () => {
+    try {
+      const response = await api.get('/users', { params: { role: 'student' } });
+      if (response.data.success) {
+        setStudents(response.data.data || []);
+      }
+    } catch (error) {
+      console.error('Failed to load students:', error);
     }
   };
 
@@ -192,11 +221,9 @@ export default function AdminCoursesPage() {
     const payload = new FormData();
     payload.append('video', videoFile);
     payload.append('title', videoForm.title);
-    payload.append('description', videoForm.description);
     payload.append('course_id', videoForm.course_id);
     payload.append('topic_id', videoForm.topic_id);
     if (videoForm.duration) payload.append('duration', videoForm.duration);
-    if (videoForm.order_number) payload.append('order_number', videoForm.order_number);
 
     const response = await api.post('/lectures/upload', payload, {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -207,11 +234,9 @@ export default function AdminCoursesPage() {
     setVideoFile(null);
     setVideoForm({
       title: '',
-      description: '',
       course_id: '',
       topic_id: '',
       duration: '',
-      order_number: '',
     });
     await fetchVideos();
     await fetchCourses();
@@ -223,10 +248,8 @@ export default function AdminCoursesPage() {
 
     const response = await api.put(`/lectures/${editingVideo.id}`, {
       title: editingVideo.title,
-      description: editingVideo.description,
       topic_id: editingVideo.topic_id,
       duration: editingVideo.duration,
-      order_number: editingVideo.order_number,
     });
 
     if (!response.data.success) return;
@@ -246,6 +269,7 @@ export default function AdminCoursesPage() {
     e.preventDefault();
     const response = await api.post('/assignments', {
       topic_id: Number(assignmentForm.topic_id),
+      subtopic_id: Number(assignmentForm.topic_id),
       title: assignmentForm.title,
       description: assignmentForm.description,
       due_date: assignmentForm.due_date || null,
@@ -260,6 +284,21 @@ export default function AdminCoursesPage() {
       due_date: '',
     });
     await fetchAssignments();
+  };
+
+  const handleAssignCourse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await api.post('/enrollments', {
+      user_id: Number(enrollmentForm.user_id),
+      course_id: Number(enrollmentForm.course_id),
+    });
+    setEnrollmentForm({ user_id: '', course_id: '' });
+  };
+
+  const handleDeleteCourse = async (courseId: number) => {
+    if (!confirm('Soft delete this course?')) return;
+    await api.delete(`/courses/${courseId}`);
+    await fetchCourses();
   };
 
   if (loading) {
@@ -297,6 +336,64 @@ export default function AdminCoursesPage() {
                 </Button>
               </div>
             </div>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Assign Course To Student</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleAssignCourse} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <select
+                    required
+                    className="px-4 py-2.5 border-2 border-navy-700 bg-navy-800/50 text-white rounded-xl"
+                    value={enrollmentForm.user_id}
+                    onChange={(e) => setEnrollmentForm({ ...enrollmentForm, user_id: e.target.value })}
+                  >
+                    <option value="">Select student</option>
+                    {students.map((student) => (
+                      <option key={student.id} value={student.id}>
+                        {student.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    required
+                    className="px-4 py-2.5 border-2 border-navy-700 bg-navy-800/50 text-white rounded-xl"
+                    value={enrollmentForm.course_id}
+                    onChange={(e) => setEnrollmentForm({ ...enrollmentForm, course_id: e.target.value })}
+                  >
+                    <option value="">Select course</option>
+                    {courses.map((course) => (
+                      <option key={course.id} value={course.id}>
+                        {course.title}
+                      </option>
+                    ))}
+                  </select>
+                  <Button type="submit">Assign Course</Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Courses</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-2">
+                  {courses.map((course) => (
+                    <div key={course.id} className="flex items-center justify-between p-3 rounded-xl bg-navy-800/70">
+                      <div>
+                        <p className="text-white font-medium">{course.title}</p>
+                        <p className="text-xs text-gray-400">{course.description}</p>
+                      </div>
+                      <Button variant="destructive" size="sm" onClick={() => handleDeleteCourse(course.id)}>
+                        Soft Delete
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
 
             <Card>
               <CardHeader>
@@ -589,11 +686,6 @@ export default function AdminCoursesPage() {
                     </option>
                   ))}
                 </select>
-                <Input
-                  placeholder="Order number"
-                  value={videoForm.order_number}
-                  onChange={(e) => setVideoForm({ ...videoForm, order_number: e.target.value })}
-                />
                 <input
                   required
                   type="file"
@@ -601,15 +693,6 @@ export default function AdminCoursesPage() {
                   className="px-4 py-2.5 border-2 border-navy-700 bg-navy-800/50 text-white rounded-xl"
                   onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
                 />
-                <div className="md:col-span-2">
-                  <textarea
-                    className="w-full px-4 py-2.5 border-2 border-navy-700 bg-navy-800/50 text-white rounded-xl"
-                    rows={4}
-                    placeholder="Video description"
-                    value={videoForm.description}
-                    onChange={(e) => setVideoForm({ ...videoForm, description: e.target.value })}
-                  />
-                </div>
                 <div className="md:col-span-2">
                   <Button type="submit" className="w-full">
                     Upload Video
@@ -639,24 +722,11 @@ export default function AdminCoursesPage() {
                   value={editingVideo.title}
                   onChange={(e) => setEditingVideo({ ...editingVideo, title: e.target.value })}
                 />
-                <textarea
-                  className="w-full px-4 py-2.5 border-2 border-navy-700 bg-navy-800/50 text-white rounded-xl"
-                  rows={4}
-                  value={editingVideo.description || ''}
-                  onChange={(e) => setEditingVideo({ ...editingVideo, description: e.target.value })}
-                />
                 <Input
                   type="number"
                   value={editingVideo.duration || 0}
                   onChange={(e) =>
                     setEditingVideo({ ...editingVideo, duration: Number(e.target.value || 0) })
-                  }
-                />
-                <Input
-                  type="number"
-                  value={editingVideo.order_number || 1}
-                  onChange={(e) =>
-                    setEditingVideo({ ...editingVideo, order_number: Number(e.target.value || 1) })
                   }
                 />
                 <Button type="submit" className="w-full">

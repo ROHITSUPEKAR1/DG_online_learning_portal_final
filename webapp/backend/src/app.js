@@ -11,6 +11,9 @@ const dashboardRoutes = require('./modules/dashboard/dashboard.routes');
 const topicRoutes = require('./modules/topics/topic.routes');
 const userRoutes = require('./modules/users/user.routes');
 const assignmentRoutes = require('./modules/assignments/assignment.routes');
+const enrollmentRoutes = require('./modules/enrollments/enrollment.routes');
+const notificationRoutes = require('./modules/notifications/notification.routes');
+const enquiryRoutes = require('./modules/enquiries/enquiry.routes');
 
 const app = express();
 
@@ -32,6 +35,9 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/topics', topicRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/assignments', assignmentRoutes);
+app.use('/api/enrollments', enrollmentRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/enquiries', enquiryRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

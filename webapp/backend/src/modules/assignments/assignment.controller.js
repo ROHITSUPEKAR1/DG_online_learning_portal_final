@@ -1,4 +1,7 @@
 const { pool } = require('../../config/db');
+const { createNotification } = require('../notifications/notification.service');
+
+const topicIdExpr = 'a.subtopic_id';
 
 const getTopicCompletion = async (userId, topicId) => {
   const [totals] = await pool.query(
@@ -62,8 +65,8 @@ exports.getTopicAssignment = async (req, res) => {
     const [assignments] = await pool.query(
       `
       SELECT *
-      FROM assignments
-      WHERE topic_id = ?
+      FROM assignments a
+      WHERE ${topicIdExpr} = ?
       ORDER BY created_at DESC
       LIMIT 1
       `,
@@ -114,18 +117,19 @@ exports.getTopicAssignment = async (req, res) => {
 
 exports.createAssignment = async (req, res) => {
   try {
-    const { topic_id, title, description, due_date, max_score } = req.body;
+    const { subtopic_id, topic_id, title, description, due_date, max_score } = req.body;
+    const resolvedSubtopicId = Number(subtopic_id || topic_id);
 
-    if (!topic_id || !title || !description) {
+    if (!resolvedSubtopicId || !title || !description) {
       return res.status(400).json({
         success: false,
-        message: 'topic_id, title and description are required',
+        message: 'subtopic_id, title and description are required',
       });
     }
 
     const [topics] = await pool.query(
-      'SELECT id FROM topics WHERE id = ?',
-      [topic_id]
+      'SELECT id, course_id FROM topics WHERE id = ?',
+      [resolvedSubtopicId]
     );
 
     if (!topics.length) {
@@ -137,15 +141,34 @@ exports.createAssignment = async (req, res) => {
 
     const [result] = await pool.query(
       `
-      INSERT INTO assignments (topic_id, title, description, due_date, max_score, created_by)
+      INSERT INTO assignments (subtopic_id, title, description, due_date, max_score, created_by)
       VALUES (?, ?, ?, ?, ?, ?)
       `,
-      [topic_id, title, description, due_date || null, max_score || 100, req.user.id]
+      [resolvedSubtopicId, title, description, due_date || null, max_score || 100, req.user.id]
     );
 
     const [rows] = await pool.query(
       'SELECT * FROM assignments WHERE id = ?',
       [result.insertId]
+    );
+
+    const [students] = await pool.query(
+      `
+      SELECT DISTINCT user_id
+      FROM enrollments
+      WHERE course_id = ? AND status = 'approved'
+      `,
+      [topics[0].course_id]
+    );
+
+    await Promise.all(
+      students.map((student) =>
+        createNotification({
+          userId: student.user_id,
+          title: 'New assignment added',
+          message: `A new assignment "${title}" is available in your assigned course.`,
+        })
+      )
     );
 
     return res.status(201).json({
@@ -227,7 +250,7 @@ exports.listAssignmentsForAdmin = async (req, res) => {
     }
 
     if (topic_id) {
-      whereClause += ' AND a.topic_id = ?';
+      whereClause += ` AND ${topicIdExpr} = ?`;
       params.push(topic_id);
     }
 
@@ -239,7 +262,7 @@ exports.listAssignmentsForAdmin = async (req, res) => {
         c.title AS course_title,
         COUNT(s.id) AS submission_count
       FROM assignments a
-      JOIN topics t ON t.id = a.topic_id
+      JOIN topics t ON t.id = ${topicIdExpr}
       JOIN courses c ON c.id = t.course_id
       LEFT JOIN assignment_submissions s ON s.assignment_id = a.id
       ${whereClause}
@@ -279,7 +302,7 @@ exports.submitAssignment = async (req, res) => {
       `
       SELECT a.*, t.id AS topic_id
       FROM assignments a
-      JOIN topics t ON t.id = a.topic_id
+      JOIN topics t ON t.id = ${topicIdExpr}
       WHERE a.id = ?
       `,
       [assignmentId]
@@ -297,7 +320,7 @@ exports.submitAssignment = async (req, res) => {
     if (!completion.unlocked) {
       return res.status(400).json({
         success: false,
-        message: 'Complete all lectures in this topic to unlock assignment submission',
+        message: 'Complete all videos in this topic to unlock assignment submission',
       });
     }
 

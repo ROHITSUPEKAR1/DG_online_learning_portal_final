@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { GraduationCap, Lock, Mail } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -122,10 +122,7 @@ export default function LoginPage() {
               </Button>
 
               <div className="text-center text-sm text-gray-400">
-                Don't have an account?{' '}
-                <Link to="/auth/register" className="text-blue-400 hover:text-blue-300 font-medium transition-colors">
-                  Sign up
-                </Link>
+                Contact admin if you need a student account.
               </div>
 
               {/* Demo Credentials */}

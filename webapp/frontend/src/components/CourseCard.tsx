@@ -1,7 +1,7 @@
 'use client';
 
 import { Link } from 'react-router-dom';
-import { Clock, BookOpen, Play } from 'lucide-react';
+import { Clock, BookOpen } from 'lucide-react';
 import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 
 interface CourseCardProps {
@@ -42,12 +42,6 @@ export function CourseCard({
               <BookOpen className="h-16 w-16 text-gray-500" />
             </div>
           )}
-          {/* Play overlay on hover */}
-          <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-            <div className="w-16 h-16 rounded-full bg-blue-600 flex items-center justify-center shadow-xl">
-              <Play className="h-8 w-8 text-white ml-1" />
-            </div>
-          </div>
         </div>
 
         <CardContent className="p-6">

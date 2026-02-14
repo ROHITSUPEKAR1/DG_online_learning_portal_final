@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, Clock, Trophy, TrendingUp, Sparkles, Target } from 'lucide-react';
+import { Bell, BookOpen, Clock, TrendingUp, Trophy } from 'lucide-react';
 import { Sidebar } from '@/components/Sidebar';
 import { Header } from '@/components/Header';
 import { StatsCard } from '@/components/StatsCard';
 import { CourseCard } from '@/components/CourseCard';
 import { useAuthStore } from '@/store/useAuthStore';
 import api from '@/lib/api';
+import { Button } from '@/components/ui/Button';
 
 interface DashboardData {
   stats: {
@@ -16,9 +17,8 @@ interface DashboardData {
     totalLessons: number;
     completedLessons: number;
     overallProgress: number;
-    totalAssignments: number;
-    completedAssignments: number;
-    pendingAssignments: number;
+    totalWatchHours: number;
+    unreadNotifications: number;
   };
   enrolledCourses: any[];
   recentCourses: any[];
@@ -29,6 +29,7 @@ interface DashboardData {
     topic_name: string;
     course_title: string;
   }>;
+  recommendedCourses: any[];
 }
 
 export default function DashboardPage() {
@@ -36,7 +37,8 @@ export default function DashboardPage() {
   const { user } = useAuthStore();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<DashboardData | null>(null);
-  const [recommended, setRecommended] = useState<any[]>([]);
+  const [enquiryText, setEnquiryText] = useState<Record<number, string>>({});
+  const [submittingEnquiry, setSubmittingEnquiry] = useState<number | null>(null);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -58,29 +60,30 @@ export default function DashboardPage() {
 
   const fetchDashboardData = async () => {
     try {
-      const [dashboardRes, coursesRes] = await Promise.all([
-        api.get('/dashboard/student'),
-        api.get('/courses'),
-      ]);
-
+      const dashboardRes = await api.get('/dashboard/student');
       if (dashboardRes.data.success) {
-        const payload = dashboardRes.data.data;
-        setData(payload);
-
-        const enrolledIds = new Set(
-          (payload.enrolledCourses || []).map((course: any) => Number(course.course_id))
-        );
-
-        const allCourses = coursesRes.data?.data || [];
-        const suggested = allCourses
-          .filter((course: any) => !enrolledIds.has(Number(course.id)))
-          .slice(0, 3);
-        setRecommended(suggested);
+        setData(dashboardRes.data.data);
       }
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const submitEnquiry = async (courseId: number) => {
+    const message = (enquiryText[courseId] || '').trim();
+    if (!message) return;
+
+    try {
+      setSubmittingEnquiry(courseId);
+      await api.post('/enquiries', { course_id: courseId, message });
+      setEnquiryText((prev) => ({ ...prev, [courseId]: '' }));
+      await fetchDashboardData();
+    } catch (error) {
+      console.error('Error sending enquiry:', error);
+    } finally {
+      setSubmittingEnquiry(null);
     }
   };
 
@@ -105,36 +108,13 @@ export default function DashboardPage() {
         <main className="flex-1 overflow-y-auto p-6">
           <div className="max-w-7xl mx-auto">
             <div className="mb-8">
-              <h1 className="text-3xl font-bold text-white mb-2">
-                Welcome back, {user?.name}!
-              </h1>
-              <p className="text-gray-400">Continue your learning journey</p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-              <div className="glass-effect rounded-2xl p-6 border border-navy-700">
-                <div className="flex items-center gap-3 mb-3">
-                  <Sparkles className="h-5 w-5 text-blue-400" />
-                  <p className="text-white font-semibold">Learning Streak</p>
-                </div>
-                <p className="text-3xl font-bold text-white">
-                  {Math.max(1, Math.min(30, Math.round((Number(data?.stats.completedLessons || 0) / 2) + 1)))} days
-                </p>
-                <p className="text-sm text-gray-400 mt-2">Keep your momentum with at least one lesson daily.</p>
-              </div>
-              <div className="glass-effect rounded-2xl p-6 border border-navy-700">
-                <div className="flex items-center gap-3 mb-3">
-                  <Target className="h-5 w-5 text-blue-400" />
-                  <p className="text-white font-semibold">Weekly Goal</p>
-                </div>
-                <p className="text-3xl font-bold text-white">{Math.round(Number(data?.stats.overallProgress || 0))}%</p>
-                <p className="text-sm text-gray-400 mt-2">Target this week: reach 80% total progress.</p>
-              </div>
+              <h1 className="text-3xl font-bold text-white mb-2">Welcome back, {user?.name}!</h1>
+              <p className="text-gray-400">Your assigned courses and learning progress</p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
               <StatsCard
-                title="Enrolled Courses"
+                title="Assigned Courses"
                 value={data?.stats.totalEnrolled || 0}
                 icon={BookOpen}
                 gradient="from-blue-500 to-blue-600"
@@ -146,7 +126,7 @@ export default function DashboardPage() {
                 gradient="from-blue-500 to-blue-700"
               />
               <StatsCard
-                title="Completed"
+                title="Completed Lessons"
                 value={data?.stats.completedLessons || 0}
                 icon={Trophy}
                 gradient="from-blue-600 to-blue-800"
@@ -159,18 +139,18 @@ export default function DashboardPage() {
               />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-              <div className="glass-effect rounded-2xl p-5 border border-navy-700">
-                <p className="text-sm text-gray-400 mb-2">Total Assignments</p>
-                <p className="text-3xl font-bold text-white">{data?.stats.totalAssignments || 0}</p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+              <div className="glass-effect rounded-2xl p-6 border border-navy-700">
+                <p className="text-sm text-gray-400 mb-2">Total Watch Time</p>
+                <p className="text-3xl font-bold text-white">{data?.stats.totalWatchHours || 0} hrs</p>
               </div>
-              <div className="glass-effect rounded-2xl p-5 border border-navy-700">
-                <p className="text-sm text-gray-400 mb-2">Completed Assignments</p>
-                <p className="text-3xl font-bold text-white">{data?.stats.completedAssignments || 0}</p>
-              </div>
-              <div className="glass-effect rounded-2xl p-5 border border-navy-700">
-                <p className="text-sm text-gray-400 mb-2">Pending Assignments</p>
-                <p className="text-3xl font-bold text-white">{data?.stats.pendingAssignments || 0}</p>
+              <div className="glass-effect rounded-2xl p-6 border border-navy-700">
+                <div className="flex items-center gap-2 mb-2">
+                  <Bell className="h-5 w-5 text-blue-400" />
+                  <p className="text-sm text-gray-400">Unread Notifications</p>
+                </div>
+                <p className="text-3xl font-bold text-white">{data?.stats.unreadNotifications || 0}</p>
+                <Link to="/notifications" className="text-xs text-blue-400 hover:text-blue-300">View notifications</Link>
               </div>
             </div>
 
@@ -182,43 +162,18 @@ export default function DashboardPage() {
                     <div key={assignment.id} className="flex items-center justify-between p-3 rounded-xl bg-navy-800/70">
                       <div>
                         <p className="text-white font-medium">{assignment.title}</p>
-                        <p className="text-sm text-gray-400">
-                          {assignment.course_title} • {assignment.topic_name}
-                        </p>
+                        <p className="text-sm text-gray-400">{assignment.course_title} | {assignment.topic_name}</p>
                       </div>
                       <div className="text-right">
                         <p className="text-xs text-gray-400">Due</p>
                         <p className="text-sm text-white">
-                          {assignment.due_date
-                            ? new Date(assignment.due_date).toLocaleDateString()
-                            : 'No deadline'}
+                          {assignment.due_date ? new Date(assignment.due_date).toLocaleDateString() : 'No deadline'}
                         </p>
                       </div>
                     </div>
                   ))}
                 </div>
               </div>
-            )}
-
-            {data?.recentCourses && data.recentCourses.length > 0 && (
-              <section className="mb-8">
-                <h2 className="text-2xl font-semibold text-white mb-4">Continue Learning</h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {data.recentCourses.map((course) => (
-                    <CourseCard
-                      key={course.course_id}
-                      id={course.course_id}
-                      title={course.title}
-                      description={course.description}
-                      thumbnail={course.thumbnail}
-                      instructor_name={course.instructor_name}
-                      progress={parseFloat(course.progress)}
-                      completed_lessons={course.completed_lessons}
-                      total_lessons={course.total_lessons}
-                    />
-                  ))}
-                </div>
-              </section>
             )}
 
             {data?.enrolledCourses && data.enrolledCourses.length > 0 && (
@@ -242,36 +197,38 @@ export default function DashboardPage() {
               </section>
             )}
 
-            {data?.enrolledCourses && data.enrolledCourses.length === 0 && (
-              <div className="text-center py-16">
-                <div className="glass-effect rounded-2xl p-12 max-w-md mx-auto">
-                  <BookOpen className="h-16 w-16 text-blue-500 mx-auto mb-4" />
-                  <h3 className="text-xl font-semibold text-white mb-2">No courses enrolled yet</h3>
-                  <p className="text-gray-400 mb-4">Start your learning journey by enrolling in courses</p>
-                  <Link to="/courses" className="text-blue-400 hover:text-blue-300 font-medium">
-                    Browse courses
-                  </Link>
-                </div>
-              </div>
-            )}
-
-            {recommended.length > 0 && (
+            {data?.recommendedCourses && data.recommendedCourses.length > 0 && (
               <section className="mt-10">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-2xl font-semibold text-white">Recommended For You</h2>
-                  <Link to="/courses" className="text-blue-400 hover:text-blue-300 text-sm">View all</Link>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {recommended.map((course: any) => (
-                    <CourseCard
-                      key={course.id}
-                      id={course.id}
-                      title={course.title}
-                      description={course.description}
-                      thumbnail={course.thumbnail}
-                      instructor_name={course.instructor_name}
-                      lecture_count={course.lecture_count}
-                    />
+                <h2 className="text-2xl font-semibold text-white mb-4">Recommended Courses</h2>
+                <div className="space-y-4">
+                  {data.recommendedCourses.map((course: any) => (
+                    <div key={course.id} className="glass-effect rounded-2xl p-5 border border-navy-700">
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+                        <div className="lg:col-span-2">
+                          <p className="text-lg font-semibold text-white">{course.title}</p>
+                          <p className="text-sm text-gray-400 mt-1">{course.description}</p>
+                          <p className="text-xs text-blue-400 mt-2">By {course.instructor_name}</p>
+                        </div>
+                        <div className="space-y-2">
+                          <textarea
+                            rows={3}
+                            placeholder="Write enquiry message"
+                            className="w-full px-3 py-2 border-2 border-navy-700 bg-navy-900/50 text-white rounded-xl"
+                            value={enquiryText[course.id] || ''}
+                            onChange={(e) =>
+                              setEnquiryText((prev) => ({ ...prev, [course.id]: e.target.value }))
+                            }
+                          />
+                          <Button
+                            className="w-full"
+                            onClick={() => submitEnquiry(course.id)}
+                            disabled={submittingEnquiry === course.id}
+                          >
+                            {submittingEnquiry === course.id ? 'Sending...' : 'Send Enquiry'}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
                   ))}
                 </div>
               </section>

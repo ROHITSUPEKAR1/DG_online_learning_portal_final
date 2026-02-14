@@ -7,56 +7,56 @@ exports.getStudentDashboard = async (req, res) => {
   try {
     const userId = req.user.id;
 
-    // Get enrolled courses with progress
-    const [enrolledCourses] = await pool.query(`
-      SELECT 
-        e.*,
+    const [assignedCourses] = await pool.query(
+      `
+      SELECT
+        e.id AS enrollment_id,
+        e.course_id,
+        e.status,
+        e.assigned_at,
         c.title,
         c.description,
         c.thumbnail,
-        u.name as instructor_name
+        u.name AS instructor_name,
+        COUNT(DISTINCT l.id) AS total_lessons,
+        COUNT(DISTINCT CASE WHEN lp.completed = TRUE THEN l.id END) AS completed_lessons,
+        ROUND(
+          CASE
+            WHEN COUNT(DISTINCT l.id) = 0 THEN 0
+            ELSE (COUNT(DISTINCT CASE WHEN lp.completed = TRUE THEN l.id END) / COUNT(DISTINCT l.id)) * 100
+          END,
+          2
+        ) AS progress
       FROM enrollments e
-      JOIN courses c ON e.course_id = c.id
-      JOIN users u ON c.created_by = u.id
+      JOIN courses c ON c.id = e.course_id
+      LEFT JOIN users u ON c.created_by = u.id
+      LEFT JOIN lectures l ON l.course_id = c.id
+      LEFT JOIN lecture_progress lp ON lp.lecture_id = l.id AND lp.user_id = ?
       WHERE e.user_id = ?
-      ORDER BY e.updated_at DESC
-    `, [userId]);
-
-    // Calculate total stats
-    const totalEnrolled = enrolledCourses.length;
-    let totalLessons = 0;
-    let completedLessons = 0;
-
-    enrolledCourses.forEach(course => {
-      totalLessons += course.total_lessons;
-      completedLessons += course.completed_lessons;
-    });
-
-    const overallProgress = totalLessons > 0 
-      ? ((completedLessons / totalLessons) * 100).toFixed(2) 
-      : 0;
-
-    // Get recent activity (recently updated enrollments)
-    const recentCourses = enrolledCourses.slice(0, 3);
-
-    const [assignmentStatsRows] = await pool.query(
-      `
-      SELECT
-        COUNT(a.id) AS totalAssignments,
-        COUNT(s.id) AS completedAssignments
-      FROM assignments a
-      JOIN topics t ON t.id = a.topic_id
-      JOIN enrollments e ON e.course_id = t.course_id AND e.user_id = ?
-      LEFT JOIN assignment_submissions s
-        ON s.assignment_id = a.id
-       AND s.user_id = ?
+        AND e.status = 'approved'
+        AND c.is_deleted = FALSE
+      GROUP BY e.id
+      ORDER BY e.assigned_at DESC
       `,
       [userId, userId]
     );
 
-    const totalAssignments = Number(assignmentStatsRows[0]?.totalAssignments || 0);
-    const completedAssignments = Number(assignmentStatsRows[0]?.completedAssignments || 0);
-    const pendingAssignments = Math.max(0, totalAssignments - completedAssignments);
+    const [watchRows] = await pool.query(
+      'SELECT COALESCE(SUM(watched_seconds), 0) AS watched_seconds FROM lecture_progress WHERE user_id = ?',
+      [userId]
+    );
+    const totalWatchedSeconds = Number(watchRows[0]?.watched_seconds || 0);
+    const totalWatchHours = Number((totalWatchedSeconds / 3600).toFixed(2));
+
+    const [notificationRows] = await pool.query(
+      `
+      SELECT
+        COUNT(*) AS unread_count
+      FROM notifications
+      WHERE user_id = ? AND is_read = FALSE
+      `,
+      [userId]
+    );
 
     const [pendingAssignmentList] = await pool.query(
       `
@@ -67,18 +67,44 @@ exports.getStudentDashboard = async (req, res) => {
         t.name AS topic_name,
         c.title AS course_title
       FROM assignments a
-      JOIN topics t ON t.id = a.topic_id
+      JOIN topics t ON t.id = a.subtopic_id
       JOIN courses c ON c.id = t.course_id
-      JOIN enrollments e ON e.course_id = c.id AND e.user_id = ?
-      LEFT JOIN assignment_submissions s
-        ON s.assignment_id = a.id
-       AND s.user_id = ?
+      JOIN enrollments e ON e.course_id = c.id AND e.user_id = ? AND e.status = 'approved'
+      LEFT JOIN assignment_submissions s ON s.assignment_id = a.id AND s.user_id = ?
       WHERE s.id IS NULL
       ORDER BY a.due_date IS NULL, a.due_date ASC, a.created_at DESC
       LIMIT 5
       `,
       [userId, userId]
     );
+
+    const [recommendedCourses] = await pool.query(
+      `
+      SELECT
+        c.id,
+        c.title,
+        c.description,
+        c.thumbnail,
+        u.name AS instructor_name,
+        COUNT(DISTINCT l.id) AS lecture_count
+      FROM courses c
+      LEFT JOIN users u ON u.id = c.created_by
+      LEFT JOIN lectures l ON l.course_id = c.id
+      WHERE c.is_deleted = FALSE
+        AND c.id NOT IN (
+          SELECT course_id FROM enrollments WHERE user_id = ? AND status = 'approved'
+        )
+      GROUP BY c.id
+      ORDER BY c.created_at DESC
+      LIMIT 6
+      `,
+      [userId]
+    );
+
+    const totalEnrolled = assignedCourses.length;
+    const totalLessons = assignedCourses.reduce((sum, c) => sum + Number(c.total_lessons || 0), 0);
+    const completedLessons = assignedCourses.reduce((sum, c) => sum + Number(c.completed_lessons || 0), 0);
+    const overallProgress = totalLessons > 0 ? Number(((completedLessons / totalLessons) * 100).toFixed(2)) : 0;
 
     res.status(200).json({
       success: true,
@@ -88,20 +114,20 @@ exports.getStudentDashboard = async (req, res) => {
           totalLessons,
           completedLessons,
           overallProgress,
-          totalAssignments,
-          completedAssignments,
-          pendingAssignments
+          totalWatchHours,
+          unreadNotifications: Number(notificationRows[0]?.unread_count || 0),
         },
-        enrolledCourses,
-        recentCourses,
-        pendingAssignmentsList: pendingAssignmentList
-      }
+        enrolledCourses: assignedCourses,
+        recentCourses: assignedCourses.slice(0, 3),
+        pendingAssignmentsList: pendingAssignmentList,
+        recommendedCourses,
+      },
     });
   } catch (error) {
     console.error('Student dashboard error:', error);
     res.status(500).json({
       success: false,
-      message: 'Server error fetching dashboard data'
+      message: 'Server error fetching dashboard data',
     });
   }
 };
@@ -111,51 +137,45 @@ exports.getStudentDashboard = async (req, res) => {
 // @access  Private/Admin
 exports.getAdminDashboard = async (req, res) => {
   try {
-    // Get total users
-    const [userCount] = await pool.query(
-      'SELECT COUNT(*) as count FROM users'
-    );
+    const [userCount] = await pool.query("SELECT COUNT(*) as count FROM users WHERE role = 'student'");
+    const [courseCount] = await pool.query('SELECT COUNT(*) as count FROM courses WHERE is_deleted = FALSE');
+    const [videoCount] = await pool.query('SELECT COUNT(*) as count FROM lectures');
+    const [completedLessonsCount] = await pool.query('SELECT COUNT(*) as count FROM lecture_progress WHERE completed = TRUE');
 
-    // Get total courses
-    const [courseCount] = await pool.query(
-      'SELECT COUNT(*) as count FROM courses'
-    );
-
-    // Get total videos
-    const [videoCount] = await pool.query(
-      'SELECT COUNT(*) as count FROM lectures'
-    );
-
-    // Get total completed lessons
-    const [completedLessonsCount] = await pool.query(
-      'SELECT COUNT(*) as count FROM lecture_progress WHERE completed = TRUE'
-    );
-
-    const [assignmentCount] = await pool.query(
-      'SELECT COUNT(*) AS count FROM assignments'
-    );
-
-    const [assignmentSubmissionCount] = await pool.query(
-      'SELECT COUNT(*) AS count FROM assignment_submissions'
-    );
-
-    // Get recent courses
-    const [recentCourses] = await pool.query(`
-      SELECT 
+    const [recentCourses] = await pool.query(
+      `
+      SELECT
         c.*,
         u.name as instructor_name,
         COUNT(DISTINCT e.id) as enrollment_count,
         COUNT(DISTINCT l.id) as lecture_count
       FROM courses c
       LEFT JOIN users u ON c.created_by = u.id
-      LEFT JOIN enrollments e ON c.id = e.course_id
+      LEFT JOIN enrollments e ON c.id = e.course_id AND e.status = 'approved'
       LEFT JOIN lectures l ON c.id = l.course_id
+      WHERE c.is_deleted = FALSE
       GROUP BY c.id
       ORDER BY c.created_at DESC
       LIMIT 5
-    `);
+      `
+    );
 
-    const [userAssignmentStatus] = await pool.query(
+    const [watchTimeByStudent] = await pool.query(
+      `
+      SELECT
+        u.id,
+        u.name,
+        u.email,
+        ROUND(COALESCE(SUM(lp.watched_seconds), 0) / 3600, 2) AS watch_hours
+      FROM users u
+      LEFT JOIN lecture_progress lp ON lp.user_id = u.id
+      WHERE u.role = 'student'
+      GROUP BY u.id
+      ORDER BY watch_hours DESC
+      `
+    );
+
+    const [assignmentStatusRows] = await pool.query(
       `
       SELECT
         u.id,
@@ -164,9 +184,9 @@ exports.getAdminDashboard = async (req, res) => {
         COUNT(DISTINCT a.id) AS assigned_count,
         COUNT(DISTINCT s.id) AS completed_count
       FROM users u
-      LEFT JOIN enrollments e ON e.user_id = u.id
+      LEFT JOIN enrollments e ON e.user_id = u.id AND e.status = 'approved'
       LEFT JOIN topics t ON t.course_id = e.course_id
-      LEFT JOIN assignments a ON a.topic_id = t.id
+      LEFT JOIN assignments a ON a.subtopic_id = t.id
       LEFT JOIN assignment_submissions s ON s.assignment_id = a.id AND s.user_id = u.id
       WHERE u.role = 'student'
       GROUP BY u.id
@@ -174,7 +194,7 @@ exports.getAdminDashboard = async (req, res) => {
       `
     );
 
-    const assignmentStatus = userAssignmentStatus.map((row) => {
+    const assignmentStatus = assignmentStatusRows.map((row) => {
       const assigned = Number(row.assigned_count || 0);
       const completed = Number(row.completed_count || 0);
       return {
@@ -186,75 +206,43 @@ exports.getAdminDashboard = async (req, res) => {
       };
     });
 
+    const [enquiries] = await pool.query(
+      `
+      SELECT
+        e.id,
+        e.message,
+        e.admin_response,
+        e.created_at,
+        u.name AS student_name,
+        c.title AS course_title
+      FROM course_enquiries e
+      JOIN users u ON u.id = e.user_id
+      JOIN courses c ON c.id = e.course_id
+      ORDER BY e.created_at DESC
+      LIMIT 10
+      `
+    );
+
     res.status(200).json({
       success: true,
       data: {
         stats: {
-          totalUsers: userCount[0].count,
-          totalCourses: courseCount[0].count,
-          totalVideos: videoCount[0].count,
-          totalCompletedLessons: completedLessonsCount[0].count,
-          totalAssignments: assignmentCount[0].count,
-          totalAssignmentSubmissions: assignmentSubmissionCount[0].count
+          totalUsers: Number(userCount[0].count || 0),
+          totalCourses: Number(courseCount[0].count || 0),
+          totalVideos: Number(videoCount[0].count || 0),
+          totalCompletedLessons: Number(completedLessonsCount[0].count || 0),
         },
         recentCourses,
-        assignmentStatus
-      }
+        assignmentStatus,
+        watchTimeByStudent,
+        recentEnquiries: enquiries,
+      },
     });
   } catch (error) {
     console.error('Admin dashboard error:', error);
     res.status(500).json({
       success: false,
-      message: 'Server error fetching dashboard data'
-    });
-  }
-};
-
-// @desc    Get course progress for student
-// @route   GET /api/dashboard/course/:courseId/progress
-// @access  Private
-exports.getCourseProgress = async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const courseId = req.params.courseId;
-
-    // Get enrollment
-    const [enrollments] = await pool.query(
-      'SELECT * FROM enrollments WHERE user_id = ? AND course_id = ?',
-      [userId, courseId]
-    );
-
-    if (enrollments.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Not enrolled in this course'
-      });
-    }
-
-    // Get lectures with completion status
-    const [lectures] = await pool.query(`
-      SELECT 
-        l.*,
-        COALESCE(lp.completed, FALSE) as completed,
-        lp.completed_at
-      FROM lectures l
-      LEFT JOIN lecture_progress lp ON l.id = lp.lecture_id AND lp.user_id = ?
-      WHERE l.course_id = ?
-      ORDER BY l.order_number ASC
-    `, [userId, courseId]);
-
-    res.status(200).json({
-      success: true,
-      data: {
-        enrollment: enrollments[0],
-        lectures
-      }
-    });
-  } catch (error) {
-    console.error('Course progress error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching course progress'
+      message: 'Server error fetching dashboard data',
     });
   }
 };

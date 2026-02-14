@@ -24,14 +24,11 @@ const recalculateEnrollmentProgress = async (userId, courseId) => {
     [userId, courseId]
   );
 
-  const [totalCount] = await pool.query(
-    'SELECT COUNT(*) as count FROM lectures WHERE course_id = ?',
-    [courseId]
-  );
+  const [totalCount] = await pool.query('SELECT COUNT(*) as count FROM lectures WHERE course_id = ?', [courseId]);
 
-  const completed = completedCount[0].count;
-  const total = totalCount[0].count;
-  const progressPercentage = total > 0 ? (completed / total * 100).toFixed(2) : 0;
+  const completed = Number(completedCount[0].count || 0);
+  const total = Number(totalCount[0].count || 0);
+  const progressPercentage = total > 0 ? Number(((completed / total) * 100).toFixed(2)) : 0;
 
   await pool.query(
     `
@@ -53,10 +50,8 @@ exports.listVideos = async (req, res) => {
       SELECT
         l.id,
         l.title,
-        l.description,
         l.video_url,
         l.duration,
-        l.order_number,
         l.created_at,
         l.course_id,
         c.title AS course_title,
@@ -65,10 +60,11 @@ exports.listVideos = async (req, res) => {
       FROM lectures l
       JOIN courses c ON c.id = l.course_id
       LEFT JOIN topics t ON t.id = l.topic_id
-      WHERE (l.title LIKE ? OR COALESCE(l.description, '') LIKE ?)
+      WHERE l.title LIKE ?
+        AND c.is_deleted = FALSE
     `;
 
-    const values = [`%${q}%`, `%${q}%`];
+    const values = [`%${q}%`];
 
     if (course_id) {
       query += ' AND l.course_id = ?';
@@ -107,7 +103,7 @@ exports.getCourseLectures = async (req, res) => {
       FROM lectures l
       LEFT JOIN topics t ON t.id = l.topic_id
       WHERE l.course_id = ?
-      ORDER BY l.order_number ASC
+      ORDER BY l.created_at ASC, l.id ASC
       `,
       [courseId]
     );
@@ -128,19 +124,16 @@ exports.getCourseLectures = async (req, res) => {
 
 exports.createLecture = async (req, res) => {
   try {
-    const { course_id, topic_id, title, description, video_url, duration, order_number } = req.body;
+    const { course_id, topic_id, title, video_url, duration } = req.body;
 
-    if (!course_id || !title || !order_number) {
+    if (!course_id || !title) {
       return res.status(400).json({
         success: false,
-        message: 'Please provide course_id, title and order_number',
+        message: 'Please provide course_id and title',
       });
     }
 
-    const [courses] = await pool.query(
-      'SELECT id FROM courses WHERE id = ?',
-      [course_id]
-    );
+    const [courses] = await pool.query('SELECT id FROM courses WHERE id = ? AND is_deleted = FALSE', [course_id]);
 
     if (!courses.length) {
       return res.status(404).json({
@@ -151,10 +144,10 @@ exports.createLecture = async (req, res) => {
 
     const [result] = await pool.query(
       `
-      INSERT INTO lectures (course_id, topic_id, title, description, video_url, duration, order_number)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO lectures (course_id, topic_id, title, video_url, duration)
+      VALUES (?, ?, ?, ?, ?)
       `,
-      [course_id, topic_id || null, title, description || null, video_url, duration || 0, order_number]
+      [course_id, topic_id || null, title, video_url || null, duration || 0]
     );
 
     await pool.query(
@@ -166,10 +159,7 @@ exports.createLecture = async (req, res) => {
       [course_id, course_id]
     );
 
-    const [lectures] = await pool.query(
-      'SELECT * FROM lectures WHERE id = ?',
-      [result.insertId]
-    );
+    const [lectures] = await pool.query('SELECT * FROM lectures WHERE id = ?', [result.insertId]);
 
     return res.status(201).json({
       success: true,
@@ -187,7 +177,7 @@ exports.createLecture = async (req, res) => {
 
 exports.uploadLectureVideo = async (req, res) => {
   try {
-    const { course_id, topic_id, title, description, duration, order_number } = req.body;
+    const { course_id, topic_id, title, duration } = req.body;
 
     if (!req.file) {
       return res.status(400).json({
@@ -204,10 +194,7 @@ exports.uploadLectureVideo = async (req, res) => {
       });
     }
 
-    const [topics] = await pool.query(
-      'SELECT id, course_id FROM topics WHERE id = ?',
-      [topic_id]
-    );
+    const [topics] = await pool.query('SELECT id, course_id FROM topics WHERE id = ?', [topic_id]);
 
     if (!topics.length || Number(topics[0].course_id) !== Number(course_id)) {
       removeVideoIfLocal(`/uploads/videos/${req.file.filename}`);
@@ -217,19 +204,13 @@ exports.uploadLectureVideo = async (req, res) => {
       });
     }
 
-    const [maxOrderRows] = await pool.query(
-      'SELECT COALESCE(MAX(order_number), 0) AS maxOrder FROM lectures WHERE course_id = ?',
-      [course_id]
-    );
-    const resolvedOrder = order_number ? Number(order_number) : Number(maxOrderRows[0].maxOrder) + 1;
-
     const videoPath = `/uploads/videos/${req.file.filename}`;
     const [result] = await pool.query(
       `
-      INSERT INTO lectures (course_id, topic_id, title, description, video_url, duration, order_number)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO lectures (course_id, topic_id, title, video_url, duration)
+      VALUES (?, ?, ?, ?, ?)
       `,
-      [course_id, topic_id, title, description || null, videoPath, duration || 0, resolvedOrder]
+      [course_id, topic_id, title, videoPath, duration || 0]
     );
 
     await pool.query(
@@ -271,13 +252,10 @@ exports.uploadLectureVideo = async (req, res) => {
 
 exports.updateLecture = async (req, res) => {
   try {
-    const lectureId = req.params.id;
-    const { title, description, topic_id, duration, order_number } = req.body;
+    const lectureId = Number(req.params.id);
+    const { title, topic_id, duration } = req.body;
 
-    const [lectures] = await pool.query(
-      'SELECT * FROM lectures WHERE id = ?',
-      [lectureId]
-    );
+    const [lectures] = await pool.query('SELECT * FROM lectures WHERE id = ?', [lectureId]);
 
     if (!lectures.length) {
       return res.status(404).json({
@@ -290,10 +268,7 @@ exports.updateLecture = async (req, res) => {
     const nextTopic = topic_id !== undefined ? topic_id : current.topic_id;
 
     if (nextTopic) {
-      const [topics] = await pool.query(
-        'SELECT id, course_id FROM topics WHERE id = ?',
-        [nextTopic]
-      );
+      const [topics] = await pool.query('SELECT id, course_id FROM topics WHERE id = ?', [nextTopic]);
       if (!topics.length || Number(topics[0].course_id) !== Number(current.course_id)) {
         return res.status(400).json({
           success: false,
@@ -305,17 +280,10 @@ exports.updateLecture = async (req, res) => {
     await pool.query(
       `
       UPDATE lectures
-      SET title = ?, description = ?, topic_id = ?, duration = ?, order_number = ?
+      SET title = ?, topic_id = ?, duration = ?
       WHERE id = ?
       `,
-      [
-        title ?? current.title,
-        description ?? current.description,
-        nextTopic || null,
-        duration ?? current.duration,
-        order_number ?? current.order_number,
-        lectureId,
-      ]
+      [title ?? current.title, nextTopic || null, duration ?? current.duration, lectureId]
     );
 
     const [updatedLectures] = await pool.query(
@@ -345,12 +313,9 @@ exports.updateLecture = async (req, res) => {
 
 exports.deleteLecture = async (req, res) => {
   try {
-    const lectureId = req.params.id;
+    const lectureId = Number(req.params.id);
 
-    const [lectures] = await pool.query(
-      'SELECT * FROM lectures WHERE id = ?',
-      [lectureId]
-    );
+    const [lectures] = await pool.query('SELECT * FROM lectures WHERE id = ?', [lectureId]);
 
     if (!lectures.length) {
       return res.status(404).json({
@@ -388,78 +353,13 @@ exports.deleteLecture = async (req, res) => {
 
 exports.updateLectureProgress = async (req, res) => {
   try {
-    const lectureId = req.params.id;
+    const lectureId = Number(req.params.id);
     const userId = req.user.id;
-    const { watched_seconds = 0, last_position = 0, duration = 0 } = req.body;
+    const watchedSeconds = Math.max(0, Number(req.body.watched_seconds || 0));
+    const lastPosition = Math.max(0, Number(req.body.last_position || 0));
+    const reportedDuration = Math.max(0, Number(req.body.duration || 0));
 
-    const [lectures] = await pool.query(
-      'SELECT id, course_id FROM lectures WHERE id = ?',
-      [lectureId]
-    );
-
-    if (!lectures.length) {
-      return res.status(404).json({
-        success: false,
-        message: 'Lecture not found',
-      });
-    }
-
-    const courseId = lectures[0].course_id;
-
-    const [enrollments] = await pool.query(
-      'SELECT * FROM enrollments WHERE user_id = ? AND course_id = ?',
-      [userId, courseId]
-    );
-
-    if (!enrollments.length) {
-      return res.status(400).json({
-        success: false,
-        message: 'Not enrolled in this course',
-      });
-    }
-
-    await pool.query(
-      `
-      INSERT INTO lecture_progress (user_id, lecture_id, completed, watched_seconds, last_position)
-      VALUES (?, ?, FALSE, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        watched_seconds = GREATEST(COALESCE(watched_seconds, 0), VALUES(watched_seconds)),
-        last_position = VALUES(last_position)
-      `,
-      [userId, lectureId, Number(watched_seconds) || 0, Number(last_position) || 0]
-    );
-
-    const progress = await recalculateEnrollmentProgress(userId, courseId);
-
-    return res.status(200).json({
-      success: true,
-      message: 'Progress saved',
-      data: {
-        lecture_id: Number(lectureId),
-        watched_seconds: Number(watched_seconds) || 0,
-        last_position: Number(last_position) || 0,
-        duration: Number(duration) || 0,
-        course_progress: progress,
-      },
-    });
-  } catch (error) {
-    console.error('Update lecture progress error:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Server error updating lecture progress',
-    });
-  }
-};
-
-exports.completeLecture = async (req, res) => {
-  try {
-    const lectureId = req.params.id;
-    const userId = req.user.id;
-
-    const [lectures] = await pool.query(
-      'SELECT * FROM lectures WHERE id = ?',
-      [lectureId]
-    );
+    const [lectures] = await pool.query('SELECT id, course_id, duration FROM lectures WHERE id = ?', [lectureId]);
 
     if (!lectures.length) {
       return res.status(404).json({
@@ -469,11 +369,15 @@ exports.completeLecture = async (req, res) => {
     }
 
     const lecture = lectures[0];
-    const courseId = lecture.course_id;
 
     const [enrollments] = await pool.query(
-      'SELECT * FROM enrollments WHERE user_id = ? AND course_id = ?',
-      [userId, courseId]
+      `
+      SELECT id
+      FROM enrollments
+      WHERE user_id = ? AND course_id = ? AND status = 'approved'
+      LIMIT 1
+      `,
+      [userId, lecture.course_id]
     );
 
     if (!enrollments.length) {
@@ -483,31 +387,56 @@ exports.completeLecture = async (req, res) => {
       });
     }
 
+    const effectiveDuration = Math.max(Number(lecture.duration || 0), reportedDuration);
+    const requiredSeconds = Math.ceil(effectiveDuration * 0.7);
+    const completed = requiredSeconds > 0 && watchedSeconds >= requiredSeconds;
+
+    if (reportedDuration > 0 && Number(lecture.duration || 0) < reportedDuration) {
+      await pool.query('UPDATE lectures SET duration = ? WHERE id = ?', [reportedDuration, lectureId]);
+    }
+
     await pool.query(
       `
-      INSERT INTO lecture_progress (user_id, lecture_id, completed, completed_at, watched_seconds, last_position)
-      VALUES (?, ?, TRUE, NOW(), ?, ?)
+      INSERT INTO lecture_progress (user_id, lecture_id, completed, watched_seconds, last_position, completed_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, NOW())
       ON DUPLICATE KEY UPDATE
-        completed = TRUE,
-        completed_at = NOW(),
         watched_seconds = GREATEST(COALESCE(watched_seconds, 0), VALUES(watched_seconds)),
-        last_position = VALUES(last_position)
+        last_position = VALUES(last_position),
+        completed = CASE
+          WHEN COALESCE(completed, FALSE) = TRUE THEN TRUE
+          ELSE VALUES(completed)
+        END,
+        completed_at = CASE
+          WHEN COALESCE(completed, FALSE) = TRUE THEN completed_at
+          WHEN VALUES(completed) = TRUE THEN NOW()
+          ELSE completed_at
+        END,
+        updated_at = NOW()
       `,
-      [userId, lectureId, lecture.duration || 0, lecture.duration || 0]
+      [userId, lectureId, completed, watchedSeconds, lastPosition, completed ? new Date() : null]
     );
 
-    const progress = await recalculateEnrollmentProgress(userId, courseId);
+    const progress = await recalculateEnrollmentProgress(userId, lecture.course_id);
 
     return res.status(200).json({
       success: true,
-      message: 'Lecture marked as completed',
-      data: progress,
+      message: 'Progress saved',
+      data: {
+        lecture_id: lectureId,
+        watched_seconds: watchedSeconds,
+        last_position: lastPosition,
+        duration: effectiveDuration,
+        completion_threshold_seconds: requiredSeconds,
+        auto_completed: completed,
+        completion_rule: '70_percent_watch_time',
+        course_progress: progress,
+      },
     });
   } catch (error) {
-    console.error('Complete lecture error:', error);
+    console.error('Update lecture progress error:', error);
     return res.status(500).json({
       success: false,
-      message: 'Server error marking lecture as completed',
+      message: 'Server error updating lecture progress',
     });
   }
 };

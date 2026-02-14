@@ -10,10 +10,10 @@ const {
 
 const router = express.Router();
 
-router.get('/topic/:topicId', protect, getTopicAssignment);
+router.get('/topic/:topicId', protect, authorize('student'), getTopicAssignment);
 router.get('/admin', protect, authorize('admin'), listAssignmentsForAdmin);
 router.post('/', protect, authorize('admin'), createAssignment);
 router.put('/:id', protect, authorize('admin'), updateAssignment);
-router.post('/:id/submit', protect, submitAssignment);
+router.post('/:id/submit', protect, authorize('student'), submitAssignment);
 
 module.exports = router;

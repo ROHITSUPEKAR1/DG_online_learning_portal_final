@@ -1,4 +1,49 @@
 const { pool } = require('../../config/db');
+const bcrypt = require('bcryptjs');
+
+exports.createStudent = async (req, res) => {
+  try {
+    const { name, email, password } = req.body;
+
+    if (!name || !email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'name, email and password are required',
+      });
+    }
+
+    const [existing] = await pool.query('SELECT id FROM users WHERE email = ?', [email]);
+    if (existing.length) {
+      return res.status(400).json({
+        success: false,
+        message: 'User already exists with this email',
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const [result] = await pool.query(
+      'INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)',
+      [name, email, hashedPassword, 'student']
+    );
+
+    const [rows] = await pool.query(
+      'SELECT id, name, email, role, created_at FROM users WHERE id = ?',
+      [result.insertId]
+    );
+
+    res.status(201).json({
+      success: true,
+      message: 'Student account created successfully',
+      data: rows[0],
+    });
+  } catch (error) {
+    console.error('Create student error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error creating student',
+    });
+  }
+};
 
 exports.getUsers = async (req, res) => {
   try {
@@ -23,9 +68,11 @@ exports.getUsers = async (req, res) => {
         u.role,
         u.created_at,
         COUNT(DISTINCT e.id) AS enrolled_courses,
-        COALESCE(SUM(e.completed_lessons), 0) AS completed_lessons
+        COALESCE(SUM(CASE WHEN lp.completed = TRUE THEN 1 ELSE 0 END), 0) AS completed_lessons,
+        COALESCE(SUM(lp.watched_seconds), 0) AS watched_seconds
       FROM users u
       LEFT JOIN enrollments e ON e.user_id = u.id
+      LEFT JOIN lecture_progress lp ON lp.user_id = u.id
       ${whereClause}
       GROUP BY u.id
       ORDER BY u.created_at DESC

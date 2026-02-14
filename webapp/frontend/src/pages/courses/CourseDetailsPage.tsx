@@ -4,14 +4,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import ReactPlayer from 'react-player';
 import api from '@/lib/api';
-import { ArrowLeft, ChevronDown, ChevronRight, PlayCircle, NotebookPen } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, PlayCircle } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
 interface Lecture {
   id: number;
   topic_id: number | null;
   title: string;
-  description?: string;
   video_url: string;
   duration: number;
   completed?: boolean;
@@ -35,7 +34,6 @@ interface Course {
 
 interface Assignment {
   id: number;
-  topic_id: number;
   title: string;
   description: string;
   due_date?: string | null;
@@ -46,7 +44,6 @@ interface AssignmentSubmission {
   assignment_id: number;
   submission_text?: string | null;
   submission_url?: string | null;
-  status: 'submitted' | 'reviewed';
   submitted_at?: string | null;
 }
 
@@ -63,26 +60,21 @@ export default function CourseDetailsPage() {
   const [openTopics, setOpenTopics] = useState<Record<number, boolean>>({});
   const [savingProgress, setSavingProgress] = useState(false);
   const [autoPlayNext, setAutoPlayNext] = useState(true);
-  const [notes, setNotes] = useState<Record<number, string>>({});
   const [topicAssignment, setTopicAssignment] = useState<Assignment | null>(null);
   const [topicAssignmentSubmission, setTopicAssignmentSubmission] = useState<AssignmentSubmission | null>(null);
   const [assignmentUnlocked, setAssignmentUnlocked] = useState(false);
   const [assignmentProgressLabel, setAssignmentProgressLabel] = useState('');
   const [assignmentLoading, setAssignmentLoading] = useState(false);
   const [assignmentSubmitting, setAssignmentSubmitting] = useState(false);
-  const [assignmentForm, setAssignmentForm] = useState({
-    submission_text: '',
-    submission_url: '',
-  });
+  const [assignmentForm, setAssignmentForm] = useState({ submission_text: '', submission_url: '' });
+  const [playerDuration, setPlayerDuration] = useState(0);
+  const [completedLectureIds, setCompletedLectureIds] = useState<Record<number, boolean>>({});
   const [loading, setLoading] = useState(true);
   const lastProgressSaveAt = useRef(0);
   const pendingSeekSeconds = useRef<number | null>(null);
   const playerRef = useRef<ReactPlayer | null>(null);
 
-  const allLectures = useMemo(
-    () => (course?.topics || []).flatMap((topic) => topic.lectures || []),
-    [course]
-  );
+  const allLectures = useMemo(() => (course?.topics || []).flatMap((topic) => topic.lectures || []), [course]);
 
   useEffect(() => {
     const fetchCourse = async () => {
@@ -112,6 +104,7 @@ export default function CourseDetailsPage() {
   useEffect(() => {
     if (!selectedLecture) return;
     pendingSeekSeconds.current = selectedLecture.last_position || 0;
+    setPlayerDuration(Number(selectedLecture.duration || 0));
   }, [selectedLecture?.id]);
 
   useEffect(() => {
@@ -126,14 +119,6 @@ export default function CourseDetailsPage() {
 
     fetchTopicAssignment(topicId);
   }, [selectedLecture?.topic_id]);
-
-  useEffect(() => {
-    const key = `course-notes-${id}`;
-    const stored = localStorage.getItem(key);
-    if (stored) {
-      setNotes(JSON.parse(stored));
-    }
-  }, [id]);
 
   const refreshCourse = async () => {
     const res = await api.get(`/courses/${id}`);
@@ -177,36 +162,30 @@ export default function CourseDetailsPage() {
   const handleSaveProgress = async (seconds: number, force = false) => {
     if (!selectedLecture) return;
     const now = Date.now();
-    if (!force && now - lastProgressSaveAt.current < 5000) return;
+    if (!force && now - lastProgressSaveAt.current < 10000) return;
     lastProgressSaveAt.current = now;
+
+    const effectiveDuration = Number(selectedLecture.duration || 0) > 0
+      ? Number(selectedLecture.duration || 0)
+      : Number(playerDuration || 0);
 
     try {
       setSavingProgress(true);
-      await api.put(`/lectures/${selectedLecture.id}/progress`, {
+      const res = await api.put(`/lectures/${selectedLecture.id}/progress`, {
         watched_seconds: Math.floor(seconds),
         last_position: Math.floor(seconds),
-        duration: selectedLecture.duration || 0,
+        duration: Math.floor(effectiveDuration),
       });
+
+      if (res.data?.data?.auto_completed) {
+        setCompletedLectureIds((prev) => ({ ...prev, [selectedLecture.id]: true }));
+      }
     } catch (error) {
       console.error('Error saving progress:', error);
     } finally {
       setSavingProgress(false);
+      refreshCourse();
     }
-  };
-
-  const handleMarkCompleted = async () => {
-    if (!selectedLecture) return;
-    try {
-      await api.post(`/lectures/${selectedLecture.id}/complete`);
-      await refreshCourse();
-    } catch (error) {
-      console.error('Error marking lecture complete:', error);
-    }
-  };
-
-  const handleSaveNotes = () => {
-    if (!selectedLecture) return;
-    localStorage.setItem(`course-notes-${id}`, JSON.stringify(notes));
   };
 
   const selectNextLecture = () => {
@@ -284,15 +263,13 @@ export default function CourseDetailsPage() {
                         <button
                           key={lecture.id}
                           className={`w-full text-left p-3 rounded-lg transition ${
-                            selectedLecture?.id === lecture.id
-                              ? 'bg-blue-600'
-                              : 'bg-navy-700 hover:bg-navy-600'
+                            selectedLecture?.id === lecture.id ? 'bg-blue-600' : 'bg-navy-700 hover:bg-navy-600'
                           }`}
                           onClick={() => setSelectedLecture(lecture)}
                         >
                           <div className="flex items-center justify-between gap-3">
                             <span className="text-sm">{lecture.title}</span>
-                            {lecture.completed && (
+                            {(lecture.completed || completedLectureIds[lecture.id]) && (
                               <span className="text-[10px] bg-blue-600 px-2 py-0.5 rounded-full">Done</span>
                             )}
                           </div>
@@ -328,6 +305,9 @@ export default function CourseDetailsPage() {
                 onProgress={({ playedSeconds }) => {
                   handleSaveProgress(playedSeconds);
                 }}
+                onDuration={(duration) => {
+                  setPlayerDuration(duration);
+                }}
                 onPause={() => {
                   if (playerRef.current) {
                     const current = playerRef.current.getCurrentTime();
@@ -335,7 +315,10 @@ export default function CourseDetailsPage() {
                   }
                 }}
                 onEnded={() => {
-                  handleMarkCompleted();
+                  if (playerRef.current) {
+                    const current = playerRef.current.getCurrentTime();
+                    handleSaveProgress(current, true);
+                  }
                   if (autoPlayNext) {
                     selectNextLecture();
                   }
@@ -352,24 +335,23 @@ export default function CourseDetailsPage() {
           {selectedLecture && (
             <div className="bg-navy-800 rounded-xl p-5 border border-navy-700">
               <h2 className="text-xl font-semibold mb-2">{selectedLecture.title}</h2>
-              <p className="text-gray-400 text-sm mb-4">{selectedLecture.description || 'No description provided.'}</p>
               <div className="flex items-center justify-between">
                 <p className="text-sm text-gray-400">
-                  Duration: {selectedLecture.duration || 0}s | Progress save: {savingProgress ? 'Saving...' : 'Live'}
+                  Duration: {Math.floor(selectedLecture.duration || playerDuration || 0)}s | Progress save: {savingProgress ? 'Saving...' : 'Every 10s'}
                 </p>
-                <div className="flex items-center gap-3">
-                  <label className="text-xs text-gray-300 flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={autoPlayNext}
-                      onChange={(e) => setAutoPlayNext(e.target.checked)}
-                    />
-                    Autoplay next
-                  </label>
-                  <Button onClick={handleMarkCompleted} disabled={!!selectedLecture.completed}>
-                    {selectedLecture.completed ? 'Completed' : 'Mark as Completed'}
-                  </Button>
-                </div>
+                {(selectedLecture.completed || completedLectureIds[selectedLecture.id]) && (
+                  <span className="text-xs font-medium text-green-300 bg-green-500/20 border border-green-500/30 px-2 py-1 rounded-full">
+                    Completed (70%)
+                  </span>
+                )}
+                <label className="text-xs text-gray-300 flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={autoPlayNext}
+                    onChange={(e) => setAutoPlayNext(e.target.checked)}
+                  />
+                  Autoplay next
+                </label>
               </div>
             </div>
           )}
@@ -388,16 +370,13 @@ export default function CourseDetailsPage() {
                     <p className="text-sm text-gray-400 mt-1">{topicAssignment.description}</p>
                     <p className="text-xs text-gray-400 mt-2">{assignmentProgressLabel}</p>
                     <p className="text-xs text-gray-400">
-                      Due:{' '}
-                      {topicAssignment.due_date
-                        ? new Date(topicAssignment.due_date).toLocaleString()
-                        : 'No deadline'}
+                      Due: {topicAssignment.due_date ? new Date(topicAssignment.due_date).toLocaleString() : 'No deadline'}
                     </p>
                   </div>
 
                   {!assignmentUnlocked && (
                     <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-sm">
-                      Complete all videos in this topic to unlock assignment submission.
+                      Complete 70% of each video in this topic to unlock assignment submission.
                     </div>
                   )}
 
@@ -405,26 +384,20 @@ export default function CourseDetailsPage() {
                     <>
                       <textarea
                         value={assignmentForm.submission_text}
-                        onChange={(e) =>
-                          setAssignmentForm((prev) => ({ ...prev, submission_text: e.target.value }))
-                        }
+                        onChange={(e) => setAssignmentForm((prev) => ({ ...prev, submission_text: e.target.value }))}
                         placeholder="Write your assignment answer..."
                         className="w-full px-4 py-3 border-2 border-navy-700 bg-navy-900/50 text-white rounded-xl min-h-28"
                       />
                       <input
                         value={assignmentForm.submission_url}
-                        onChange={(e) =>
-                          setAssignmentForm((prev) => ({ ...prev, submission_url: e.target.value }))
-                        }
+                        onChange={(e) => setAssignmentForm((prev) => ({ ...prev, submission_url: e.target.value }))}
                         placeholder="Submission URL (GitHub/Drive/etc)"
                         className="w-full px-4 py-2.5 border-2 border-navy-700 bg-navy-900/50 text-white rounded-xl"
                       />
                       <div className="flex items-center justify-between">
                         <p className="text-xs text-gray-400">
                           {topicAssignmentSubmission
-                            ? `Submitted on ${new Date(
-                                topicAssignmentSubmission.submitted_at || ''
-                              ).toLocaleString()}`
+                            ? `Submitted on ${new Date(topicAssignmentSubmission.submitted_at || '').toLocaleString()}`
                             : 'Not submitted yet'}
                         </p>
                         <Button onClick={handleSubmitAssignment} disabled={assignmentSubmitting}>
@@ -439,28 +412,6 @@ export default function CourseDetailsPage() {
                   )}
                 </div>
               )}
-            </div>
-          )}
-
-          {selectedLecture && (
-            <div className="bg-navy-800 rounded-xl p-5 border border-navy-700">
-              <div className="flex items-center gap-2 mb-3">
-                <NotebookPen className="h-4 w-4 text-blue-400" />
-                <p className="font-medium text-white">Personal Notes</p>
-              </div>
-              <textarea
-                value={notes[selectedLecture.id] || ''}
-                onChange={(e) =>
-                  setNotes((prev) => ({ ...prev, [selectedLecture.id]: e.target.value }))
-                }
-                placeholder="Write key takeaways, doubts, and revision points..."
-                className="w-full px-4 py-3 border-2 border-navy-700 bg-navy-900/50 text-white rounded-xl min-h-28"
-              />
-              <div className="flex justify-end mt-3">
-                <Button variant="outline" onClick={handleSaveNotes}>
-                  Save Notes
-                </Button>
-              </div>
             </div>
           )}
 

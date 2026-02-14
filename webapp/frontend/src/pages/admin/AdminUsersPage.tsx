@@ -18,6 +18,7 @@ interface UserItem {
   created_at: string;
   enrolled_courses: number;
   completed_lessons: number;
+  watched_seconds?: number;
 }
 
 export default function AdminUsersPage() {
@@ -26,6 +27,7 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'student'>('all');
+  const [studentForm, setStudentForm] = useState({ name: '', email: '', password: '' });
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -91,6 +93,17 @@ export default function AdminUsersPage() {
     }
   };
 
+  const handleCreateStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.post('/users/students', studentForm);
+      setStudentForm({ name: '', email: '', password: '' });
+      fetchUsers();
+    } catch (error) {
+      console.error('Error creating student:', error);
+    }
+  };
+
   return (
     <div className="flex h-screen navy-gradient">
       <Sidebar role="admin" />
@@ -119,6 +132,37 @@ export default function AdminUsersPage() {
                 <CardContent><p className="text-3xl font-bold text-white">{summary.totalCompleted}</p></CardContent>
               </Card>
             </div>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Create Student Account</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleCreateStudent} className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                  <Input
+                    required
+                    placeholder="Student name"
+                    value={studentForm.name}
+                    onChange={(e) => setStudentForm({ ...studentForm, name: e.target.value })}
+                  />
+                  <Input
+                    required
+                    type="email"
+                    placeholder="Student email"
+                    value={studentForm.email}
+                    onChange={(e) => setStudentForm({ ...studentForm, email: e.target.value })}
+                  />
+                  <Input
+                    required
+                    type="password"
+                    placeholder="Temporary password"
+                    value={studentForm.password}
+                    onChange={(e) => setStudentForm({ ...studentForm, password: e.target.value })}
+                  />
+                  <Button type="submit">Create Student</Button>
+                </form>
+              </CardContent>
+            </Card>
 
             <Card>
               <CardHeader>
@@ -163,6 +207,7 @@ export default function AdminUsersPage() {
                           <th className="pb-3">Role</th>
                           <th className="pb-3">Enrolled</th>
                           <th className="pb-3">Completed</th>
+                          <th className="pb-3">Watch Hours</th>
                           <th className="pb-3">Joined</th>
                           <th className="pb-3">Actions</th>
                         </tr>
@@ -179,6 +224,7 @@ export default function AdminUsersPage() {
                             </td>
                             <td className="py-3 text-gray-300">{user.enrolled_courses}</td>
                             <td className="py-3 text-gray-300">{user.completed_lessons}</td>
+                            <td className="py-3 text-gray-300">{((Number(user.watched_seconds || 0)) / 3600).toFixed(2)}</td>
                             <td className="py-3 text-gray-400">{new Date(user.created_at).toLocaleDateString()}</td>
                             <td className="py-3">
                               <div className="flex gap-2">

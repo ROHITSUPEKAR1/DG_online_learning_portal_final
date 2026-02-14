@@ -9,7 +9,8 @@ import {
   Menu,
   X,
   LayoutDashboard,
-  Users
+  Users,
+  Bell
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -28,6 +29,7 @@ export function Sidebar({ role }: SidebarProps) {
   const studentLinks = [
     { href: '/dashboard', label: 'Dashboard', icon: Home },
     { href: '/courses', label: 'My Courses', icon: BookOpen },
+    { href: '/notifications', label: 'Notifications', icon: Bell },
   ];
 
   const adminLinks = [
