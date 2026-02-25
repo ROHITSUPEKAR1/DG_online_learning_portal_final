@@ -2,7 +2,6 @@
 
 import { Link } from 'react-router-dom';
 import { Clock, BookOpen } from 'lucide-react';
-import { Card, CardContent, CardFooter } from '@/components/ui/Card';
 
 interface CourseCardProps {
   id: number;
@@ -28,76 +27,68 @@ export function CourseCard({
   total_lessons
 }: CourseCardProps) {
   return (
-    <Link to={`/courses/${id}`}>
-      <Card className="overflow-hidden hover:shadow-2xl hover:shadow-blue-500/20 transition-all duration-300 cursor-pointer h-full hover:-translate-y-2 group">
-        <div className="relative h-48 w-full bg-navy-700 overflow-hidden">
-          {thumbnail ? (
-            <img
-              src={thumbnail}
-              alt={title}
-              className="h-full w-full object-cover group-hover:scale-110 transition-transform duration-300"
-            />
-          ) : (
-            <div className="flex items-center justify-center h-full">
-              <BookOpen className="h-16 w-16 text-gray-500" />
-            </div>
-          )}
-        </div>
-
-        <CardContent className="p-6">
-          <h3 className="text-lg font-semibold text-white mb-2 line-clamp-2 group-hover:text-blue-400 transition-colors">
-            {title}
-          </h3>
-          {description && (
-            <p className="text-sm text-gray-400 mb-4 line-clamp-2">
-              {description}
-            </p>
-          )}
-
-          {instructor_name && (
-            <p className="text-sm text-blue-400 mb-3">
-              By {instructor_name}
-            </p>
-          )}
-
-          <div className="flex items-center gap-4 text-sm text-gray-400">
-            {lecture_count !== undefined && (
-              <div className="flex items-center gap-1">
-                <BookOpen className="h-4 w-4" />
-                <span>{lecture_count} lectures</span>
-              </div>
-            )}
-            {total_lessons !== undefined && (
-              <div className="flex items-center gap-1">
-                <Clock className="h-4 w-4" />
-                <span>{total_lessons} lessons</span>
-              </div>
-            )}
+    <div className="h-full flex flex-col bg-[#0f101a]/80 backdrop-blur-xl border border-white/10 rounded-2xl overflow-hidden hover:shadow-2xl hover:shadow-purple-500/20 transition-all duration-300">
+      <div className="relative h-48 w-full overflow-hidden group">
+        {thumbnail ? (
+          <img
+            src={thumbnail}
+            alt={title}
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
+          />
+        ) : (
+          <div className="flex items-center justify-center h-full bg-gradient-to-br from-gray-800 to-gray-900">
+            <BookOpen className="h-16 w-16 text-gray-600" />
           </div>
-        </CardContent>
+        )}
+        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
+          <Link to={`/courses/${id}`}>
+            <button className="bg-white/20 backdrop-blur-md border border-white/40 text-white rounded-full px-6 py-2 font-medium hover:bg-white/30 transition-all transform hover:scale-105">
+              Resume
+            </button>
+          </Link>
+        </div>
+      </div>
 
-        {progress !== undefined && (
-          <CardFooter className="p-6 pt-0 border-t border-navy-700">
-            <div className="w-full">
-              <div className="flex justify-between text-sm mb-2">
-                <span className="text-gray-400">Progress</span>
-                <span className="font-medium text-blue-400">{progress}%</span>
+      <div className="flex-1 p-6 flex flex-col">
+        <h3 className="text-xl font-bold text-white mb-2 line-clamp-2 leading-tight">
+          {title}
+        </h3>
+
+        {instructor_name && (
+          <p className="text-sm text-gray-400 mb-4 font-medium">
+            with <span className="text-purple-400">{instructor_name}</span>
+          </p>
+        )}
+
+        {description && (
+          <p className="text-sm text-gray-500 mb-6 line-clamp-2 flex-1">
+            {description}
+          </p>
+        )}
+
+        <div className="space-y-4 mt-auto">
+          {progress !== undefined && (
+            <div className="space-y-2">
+              <div className="flex justify-between text-xs font-semibold tracking-wide">
+                <span className="text-gray-400 uppercase">Progress</span>
+                <span className="text-purple-400">{progress}%</span>
               </div>
-              <div className="w-full bg-navy-700 rounded-full h-2 overflow-hidden">
+              <div className="w-full bg-gray-800/50 rounded-full h-1.5 overflow-hidden">
                 <div
-                  className="bg-gradient-to-r from-blue-500 to-blue-600 h-2 rounded-full transition-all duration-500 shadow-lg shadow-blue-500/50"
+                  className="bg-gradient-to-r from-purple-500 to-pink-500 h-full rounded-full transition-all duration-1000 ease-out"
                   style={{ width: `${progress}%` }}
                 />
               </div>
-              {completed_lessons !== undefined && total_lessons !== undefined && (
-                <p className="text-xs text-gray-500 mt-2">
-                  {completed_lessons} of {total_lessons} completed
-                </p>
-              )}
             </div>
-          </CardFooter>
-        )}
-      </Card>
-    </Link>
+          )}
+
+          <Link to={`/learn/${id}`} className="block">
+            <button className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-sm transition-colors shadow-lg shadow-purple-900/20">
+              Continue Learning
+            </button>
+          </Link>
+        </div>
+      </div>
+    </div >
   );
 }

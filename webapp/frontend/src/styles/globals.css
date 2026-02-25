@@ -3,41 +3,78 @@
 @tailwind utilities;
 
 :root {
-  --foreground-rgb: 255, 255, 255;
-  --background-rgb: 2, 8, 20;
-  --navy-dark: #020814;
-  --navy-medium: #06142f;
-  --blue-primary: #2563eb;
+  /* Overlay Theme - Deep Violet/Black Refined */
+  --color-background: #05050f;
+  /* Deeper, almost black violet */
+  --color-card: #0f101a;
+  /* Darker card background */
+  --color-primary: #8b5cf6;
+  /* Vibrant Violet */
+  --color-secondary: #f472b6;
+  /* Soft Pink */
+  --color-accent: #38bdf8;
+  /* Sky Blue */
+  --color-success: #34d399;
+  /* Emerald */
+  --color-warning: #fbbf24;
+  /* Amber */
+  --color-text-main: #ffffff;
+  --color-text-muted: #94a3b8;
+  --color-border: #1e1b4b;
+  /* Deep Indigo border */
+
+  --sidebar-width: 280px;
 }
 
 body {
-  color: rgb(var(--foreground-rgb));
-  background: radial-gradient(circle at 20% 10%, #0b234d 0%, #050d1d 38%, #020814 75%);
+  color: var(--color-text-main);
+  background-color: var(--color-background);
   min-height: 100vh;
+  font-family: 'Inter', sans-serif;
+  /* Ensure font is available or fallback */
 }
 
 @layer utilities {
-  .text-balance {
-    text-wrap: balance;
-  }
-  
-  .glass-effect {
-    background: rgba(255, 255, 255, 0.05);
+  .glass-card {
+    background: linear-gradient(145deg, rgba(24, 24, 36, 0.9), rgba(24, 24, 36, 0.7));
     backdrop-filter: blur(10px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-  }
-  
-  .navy-gradient {
-    background: radial-gradient(circle at 20% 10%, #0b234d 0%, #050d1d 38%, #020814 75%);
-  }
-  
-  .blue-gradient {
-    background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
   }
 
-  .premium-surface {
-    background: linear-gradient(180deg, rgba(14, 28, 58, 0.85), rgba(7, 14, 30, 0.9));
-    border: 1px solid rgba(59, 130, 246, 0.25);
-    box-shadow: 0 18px 40px rgba(4, 15, 34, 0.45);
+  .glass-card-hover {
+    transition: all 0.3s ease;
+  }
+
+  .glass-card-hover:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 30px rgba(124, 58, 237, 0.15);
+    /* Purple glow */
+    border-color: rgba(124, 58, 237, 0.3);
+  }
+
+  .text-gradient-primary {
+    background: linear-gradient(to right, #c084fc, #ec4899);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  /* Scrollbar for dashboard tables/lists */
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-track {
+    background: #0b0b15;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: #2d2d3b;
+    border-radius: 3px;
+  }
+
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #4b5563;
   }
 }

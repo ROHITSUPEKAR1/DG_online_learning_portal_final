@@ -1,12 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-
-interface User {
-  id: number;
-  name: string;
-  email: string;
-  role: 'admin' | 'student';
-}
+import { User } from '../types';
 
 interface AuthState {
   user: User | null;

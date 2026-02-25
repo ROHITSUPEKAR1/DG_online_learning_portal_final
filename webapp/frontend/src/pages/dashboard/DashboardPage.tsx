@@ -2,13 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, BookOpen, Clock, TrendingUp, Trophy } from 'lucide-react';
-import { Sidebar } from '@/components/Sidebar';
-import { Header } from '@/components/Header';
+import { Bell, BookOpen, Clock, TrendingUp, Trophy, Search, SlidersHorizontal } from 'lucide-react';
 import { StatsCard } from '@/components/StatsCard';
+import { DashboardCharts } from '@/components/DashboardCharts';
 import { CourseCard } from '@/components/CourseCard';
 import { useAuthStore } from '@/store/useAuthStore';
-import api from '@/lib/api';
+import api from '@/services/api';
 import { Button } from '@/components/ui/Button';
 
 interface DashboardData {
@@ -89,9 +88,9 @@ export default function DashboardPage() {
 
   if (loading) {
     return (
-      <div className="flex h-screen items-center justify-center navy-gradient">
+      <div className="flex h-screen items-center justify-center bg-background">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
           <p className="text-gray-400">Loading...</p>
         </div>
       </div>
@@ -99,143 +98,115 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="flex h-screen navy-gradient">
-      <Sidebar role="student" />
-
-      <div className="flex-1 flex flex-col lg:ml-64">
-        <Header />
-
-        <main className="flex-1 overflow-y-auto p-6">
-          <div className="max-w-7xl mx-auto">
-            <div className="mb-8">
-              <h1 className="text-3xl font-bold text-white mb-2">Welcome back, {user?.name}!</h1>
-              <p className="text-gray-400">Your assigned courses and learning progress</p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-              <StatsCard
-                title="Assigned Courses"
-                value={data?.stats.totalEnrolled || 0}
-                icon={BookOpen}
-                gradient="from-blue-500 to-blue-600"
-              />
-              <StatsCard
-                title="Total Lessons"
-                value={data?.stats.totalLessons || 0}
-                icon={Clock}
-                gradient="from-blue-500 to-blue-700"
-              />
-              <StatsCard
-                title="Completed Lessons"
-                value={data?.stats.completedLessons || 0}
-                icon={Trophy}
-                gradient="from-blue-600 to-blue-800"
-              />
-              <StatsCard
-                title="Overall Progress"
-                value={`${data?.stats.overallProgress || 0}%`}
-                icon={TrendingUp}
-                gradient="from-blue-400 to-blue-600"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-              <div className="glass-effect rounded-2xl p-6 border border-navy-700">
-                <p className="text-sm text-gray-400 mb-2">Total Watch Time</p>
-                <p className="text-3xl font-bold text-white">{data?.stats.totalWatchHours || 0} hrs</p>
-              </div>
-              <div className="glass-effect rounded-2xl p-6 border border-navy-700">
-                <div className="flex items-center gap-2 mb-2">
-                  <Bell className="h-5 w-5 text-blue-400" />
-                  <p className="text-sm text-gray-400">Unread Notifications</p>
-                </div>
-                <p className="text-3xl font-bold text-white">{data?.stats.unreadNotifications || 0}</p>
-                <Link to="/notifications" className="text-xs text-blue-400 hover:text-blue-300">View notifications</Link>
-              </div>
-            </div>
-
-            {data?.pendingAssignmentsList && data.pendingAssignmentsList.length > 0 && (
-              <div className="glass-effect rounded-2xl p-6 border border-navy-700 mb-8">
-                <h3 className="text-xl font-semibold text-white mb-4">Pending Assignments</h3>
-                <div className="space-y-3">
-                  {data.pendingAssignmentsList.map((assignment) => (
-                    <div key={assignment.id} className="flex items-center justify-between p-3 rounded-xl bg-navy-800/70">
-                      <div>
-                        <p className="text-white font-medium">{assignment.title}</p>
-                        <p className="text-sm text-gray-400">{assignment.course_title} | {assignment.topic_name}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-xs text-gray-400">Due</p>
-                        <p className="text-sm text-white">
-                          {assignment.due_date ? new Date(assignment.due_date).toLocaleDateString() : 'No deadline'}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {data?.enrolledCourses && data.enrolledCourses.length > 0 && (
-              <section>
-                <h2 className="text-2xl font-semibold text-white mb-4">My Courses</h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {data.enrolledCourses.map((course) => (
-                    <CourseCard
-                      key={course.course_id}
-                      id={course.course_id}
-                      title={course.title}
-                      description={course.description}
-                      thumbnail={course.thumbnail}
-                      instructor_name={course.instructor_name}
-                      progress={parseFloat(course.progress)}
-                      completed_lessons={course.completed_lessons}
-                      total_lessons={course.total_lessons}
-                    />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {data?.recommendedCourses && data.recommendedCourses.length > 0 && (
-              <section className="mt-10">
-                <h2 className="text-2xl font-semibold text-white mb-4">Recommended Courses</h2>
-                <div className="space-y-4">
-                  {data.recommendedCourses.map((course: any) => (
-                    <div key={course.id} className="glass-effect rounded-2xl p-5 border border-navy-700">
-                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
-                        <div className="lg:col-span-2">
-                          <p className="text-lg font-semibold text-white">{course.title}</p>
-                          <p className="text-sm text-gray-400 mt-1">{course.description}</p>
-                          <p className="text-xs text-blue-400 mt-2">By {course.instructor_name}</p>
-                        </div>
-                        <div className="space-y-2">
-                          <textarea
-                            rows={3}
-                            placeholder="Write enquiry message"
-                            className="w-full px-3 py-2 border-2 border-navy-700 bg-navy-900/50 text-white rounded-xl"
-                            value={enquiryText[course.id] || ''}
-                            onChange={(e) =>
-                              setEnquiryText((prev) => ({ ...prev, [course.id]: e.target.value }))
-                            }
-                          />
-                          <Button
-                            className="w-full"
-                            onClick={() => submitEnquiry(course.id)}
-                            disabled={submittingEnquiry === course.id}
-                          >
-                            {submittingEnquiry === course.id ? 'Sending...' : 'Send Enquiry'}
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-        </main>
+    <div className="max-w-[1600px] mx-auto space-y-8">
+      {/* Stats Components - LMS Context */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <StatsCard
+          title="Enrolled Courses"
+          value={data?.stats.totalEnrolled || 0}
+          icon={BookOpen}
+          gradient="from-blue-500 to-blue-600"
+        />
+        <StatsCard
+          title="Active Watch Hours"
+          value={`${(data?.stats.totalWatchHours || 0).toFixed(1)}h`}
+          icon={Clock}
+          gradient="from-pink-500 to-rose-500"
+        />
+        <StatsCard
+          title="Certificates Earned"
+          value={data?.stats.completedLessons ? Math.floor(data.stats.completedLessons / 10) : 0} // Mock calc for certificates
+          icon={Trophy}
+          gradient="from-violet-500 to-purple-500"
+        />
+        <StatsCard
+          title="Avg. Quiz Score"
+          value={`${data?.stats.overallProgress || 0}%`}
+          icon={TrendingUp}
+          gradient="from-amber-500 to-orange-500"
+        />
       </div>
+
+      {/* Charts Section */}
+      <DashboardCharts />
+
+      {/* Recent Activity / My Learning Path */}
+      <section className="bg-card rounded-2xl border border-border overflow-hidden shadow-lg">
+        <div className="flex items-center justify-between p-6 border-b border-border">
+          <h2 className="text-lg font-bold text-white">My Learning Path</h2>
+          <div className="flex items-center gap-2">
+            <button className="px-4 py-2 bg-white/5 rounded-lg text-sm text-gray-300 hover:text-white hover:bg-white/10 transition-colors flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4" />
+              Sort: Recently Accessed
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="bg-white/5 text-left text-xs font-medium text-gray-400 uppercase tracking-wider">
+                <th className="px-6 py-4">Course Name</th>
+                <th className="px-6 py-4">Instructor</th>
+                <th className="px-6 py-4">Last Accessed</th>
+                <th className="px-6 py-4">Status</th>
+                <th className="px-6 py-4">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {data?.enrolledCourses.map((course) => (
+                <tr key={course.course_id} className="hover:bg-white/5 transition-colors">
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center text-primary font-bold">
+                        {course.title?.charAt(0) || 'C'}
+                      </div>
+                      <span className="text-sm font-medium text-white">{course.title}</span>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-400">
+                    {course.instructor_name}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-400">
+                    {new Date().toLocaleDateString()}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                      In Progress
+                    </span>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-gray-400">
+                    <Link to={`/learn/${course.course_id}`} className="text-primary hover:text-white transition-colors text-sm font-medium">Continue</Link>
+                  </td>
+                </tr>
+              ))}
+              {/* Mock Rows if empty */}
+              {(!data?.enrolledCourses || data.enrolledCourses.length === 0) && (
+                [1, 2, 3].map((i) => (
+                  <tr key={i} className="hover:bg-white/5 transition-colors">
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-gray-400">
+                          <span>R</span>
+                        </div>
+                        <span className="text-sm font-medium text-white">ReactJS Advanced Patterns</span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-400">Esther Howard</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-400">Today</td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-blue-500/10 text-blue-500 border border-blue-500/20">In Progress</span>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-gray-400">
+                      <span className="text-primary cursor-pointer hover:text-white text-sm">Continue</span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { GraduationCap, Lock, Mail } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
-import api from '@/lib/api';
+import api from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 
 export default function LoginPage() {
@@ -26,7 +26,7 @@ export default function LoginPage() {
 
     try {
       const response = await api.post('/auth/login', formData);
-      
+
       if (response.data.success) {
         const { user, token } = response.data.data;
         setUser(user);
